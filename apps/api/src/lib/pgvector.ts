@@ -24,7 +24,7 @@ export async function findSimilarCompanies(
     limit
   );
 
-  return results.map((r) => ({
+  return results.map((r: SimilarityResult) => ({
     companyId: r.id,
     similarity: r.similarity,
   }));
