@@ -12,7 +12,7 @@ export async function findSimilarCompanies(
 ): Promise<{ companyId: string; similarity: number }[]> {
   const vector = formatVector(resumeEmbedding);
 
-  const results = await prisma.$queryRawUnsafe<SimilarityResult[]>(
+  const results = (await prisma.$queryRawUnsafe(
     `
     SELECT id, 1 - ("jdEmbedding" <=> $1::vector) AS similarity
     FROM companies
@@ -22,7 +22,7 @@ export async function findSimilarCompanies(
     `,
     vector,
     limit
-  );
+  )) as SimilarityResult[];
 
   return results.map((r: SimilarityResult) => ({
     companyId: r.id,
