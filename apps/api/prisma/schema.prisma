@@ -1,0 +1,155 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
+}
+
+// ────────────────────────────────────────────
+// ENUMS
+// ────────────────────────────────────────────
+
+enum Stage {
+  APPLIED
+  OA
+  PHONE_SCREEN
+  TECHNICAL
+  FINAL_ROUND
+  OFFER
+  REJECTED
+  WITHDRAWN
+}
+
+enum EventType {
+  APPLICATION
+  OA
+  RECRUITER_CALL
+  INTERVIEW
+  FOLLOWUP
+  OFFER
+  REJECTION
+}
+
+enum EventStatus {
+  PENDING
+  COMPLETED
+  MISSED
+}
+
+enum ContactRole {
+  RECRUITER
+  INTERVIEWER
+  REFERRAL
+  HR
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  DREAM
+}
+
+// ────────────────────────────────────────────
+// MODELS
+// ────────────────────────────────────────────
+
+model Company {
+  id          String    @id @default(cuid())
+  name        String
+  role        String
+  team        String?
+  location    String?
+  stage       Stage     @default(APPLIED)
+  priority    Priority  @default(MEDIUM)
+  referral    String?
+  jobUrl      String?
+  jobDescription String? @db.Text
+  jdEmbedding Unsupported("vector(768)")?  // HuggingFace all-MiniLM-L6-v2 = 384 dims
+
+  events      Event[]
+  contacts    Contact[]
+  notes       Note[]
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@map("companies")
+}
+
+model Event {
+  id           String      @id @default(cuid())
+  companyId    String
+  company      Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  type         EventType
+  status       EventStatus @default(PENDING)
+
+  scheduledAt  DateTime?   // when the event happens
+  deadline     DateTime?   // OA deadline, offer deadline etc
+  completedAt  DateTime?
+
+  roundNumber  Int?        // for interview rounds — 1, 2, 3
+  platform     String?     // HackerRank, Codility, Leetcode etc
+  interviewers String[]    // names of interviewers
+
+  notes        String?     @db.Text
+  prepNotes    String?     @db.Text
+
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@map("events")
+}
+
+model Contact {
+  id              String      @id @default(cuid())
+  companyId       String
+  company         Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  name            String
+  email           String?
+  linkedin        String?
+  role            ContactRole @default(RECRUITER)
+  lastContactedAt DateTime?
+
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@map("contacts")
+}
+
+model Note {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  content   String   @db.Text
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("notes")
+}
+
+model Resume {
+  id          String   @id @default(cuid())
+  label       String   // e.g. "SWE Intern v2", "ML focused"
+  content     String   @db.Text
+  embedding   Unsupported("vector(768)")?
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("resumes")
+}

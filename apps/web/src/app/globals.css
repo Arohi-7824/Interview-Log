@@ -1,0 +1,44 @@
+@import "tailwindcss";
+@source "../../src/**/*.{ts,tsx}";
+
+@theme {
+  --font-serif: "Fraunces", serif;
+  --font-sans: "Inter", sans-serif;
+
+  --color-ink: #15192b;
+  --color-canvas: #faf9f6;
+  --color-coral: #e15554;
+  --color-amber: #e8a93b;
+  --color-sage: #5b8c5a;
+  --color-slate: #6b7280;
+}
+
+@layer base {
+  body {
+    background-color: var(--color-canvas);
+  }
+}
+
+.stage-thread {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stage-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background-color: #d4d4d8;
+  transition: background-color 0.2s ease;
+}
+
+.stage-dot.filled {
+  background-color: var(--color-ink);
+}
+
+.stage-dot.current {
+  background-color: var(--color-amber);
+  width: 8px;
+  height: 8px;
+}

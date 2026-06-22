@@ -1,159 +1,191 @@
-# Turborepo starter
+# Season — Recruiting CRM
 
-This Turborepo starter is maintained by the Turborepo core team.
+A full-stack recruiting season tracker built to solve a real problem: managing 10+ concurrent application pipelines without losing track of deadlines, follow-ups, or which version of your resume you sent where.
 
-## Using this example
+Most candidates track applications in spreadsheets. This replaces that with a proper CRM — and adds two AI features that a spreadsheet can't do.
 
-Run the following command:
+---
 
-```sh
-npx create-turbo@latest
+## What makes this non-trivial
+
+### AI Email Parser
+Paste a raw recruiter email. The app sends it to **Groq (Llama 3.1)** with a structured extraction prompt, parses the JSON response, validates it with Zod, and saves the event directly to the right company's timeline. No manual data entry.
+
+### Resume → Job Match Scoring
+Paste or upload your resume as text. The app generates a **768-dimensional vector embedding** using Ollama's `nomic-embed-text` model, stores it, then runs a **cosine similarity query** against every job description in your pipeline using **pgvector** in PostgreSQL. Companies are ranked 0–100% by semantic alignment — not keyword matching.
+
+---
+
+## Tech stack
+
+### Monorepo
+```
+Turborepo — apps/web, apps/api, packages/types all in one repo
+packages/types — shared Zod schemas, TypeScript types (single source of truth)
 ```
 
-## What's inside?
-
-This Turborepo includes the following packages/apps:
-
-### Apps and Packages
-
-- `docs`: a [Next.js](https://nextjs.org/) app
-- `web`: another [Next.js](https://nextjs.org/) app
-- `@repo/ui`: a stub React component library shared by both `web` and `docs` applications
-- `@repo/eslint-config`: `eslint` configurations (includes `eslint-config-next` and `eslint-config-prettier`)
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
-
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
-
-### Utilities
-
-This Turborepo has some additional tools already setup for you:
-
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
-
-### Build
-
-To build all apps and packages, run the following command:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo build
+### Frontend (`apps/web`)
+```
+Next.js 16 (App Router)
+React Query — data fetching, caching, optimistic updates
+shadcn/ui + Tailwind v4
+@dnd-kit — drag-and-drop Kanban board
+date-fns — deadline formatting
 ```
 
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo build
-npm dlx turbo build
-npm exec turbo build
+### Backend (`apps/api`)
+```
+Express + TypeScript
+Prisma ORM
+PostgreSQL + pgvector extension
+Groq SDK (Llama 3.1 8B) — email parsing
+Ollama (nomic-embed-text) — local vector embeddings
+Zod — request validation
 ```
 
-You can build a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+---
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
+## Architecture
 
-```sh
-turbo build --filter=docs
+```
+┌─────────────────────────────────┐
+│   Next.js (apps/web)            │
+│   React Query → api-client.ts   │
+└────────────┬────────────────────┘
+             │ HTTP (localhost:8080)
+             │ typed via @interview/types
+┌────────────▼────────────────────┐
+│   Express (apps/api)            │
+│   Route → Controller → Service  │
+└────────┬──────────┬─────────────┘
+         │          │
+    ┌────▼────┐  ┌──▼──────────────┐
+    │ Prisma  │  │ Groq API        │
+    │   +     │  │ (email parsing) │
+    │pgvector │  └─────────────────┘
+    └────┬────┘
+         │         ┌───────────────┐
+         │         │ Ollama        │
+         └────────►│ (embeddings)  │
+                   └───────────────┘
 ```
 
-Without global `turbo`:
+### Key design decisions
 
-```sh
-npx turbo build --filter=docs
-npm exec turbo build --filter=docs
-npm exec turbo build --filter=docs
+- **Route → Controller → Service layering** — routes handle HTTP, controllers shape request/response, services contain pure business logic. Services are independently testable.
+- **Shared `packages/types`** — both apps import from the same Zod schemas. Frontend and backend can never drift out of sync on request/response shapes.
+- **Zod-validated env vars** — the API crashes at startup with a clear error if any environment variable is missing, not silently at runtime.
+- **Optimistic UI on Kanban** — stage updates apply instantly in the UI, then persist to the DB. On failure, the UI rolls back.
+- **pgvector cosine similarity** — resume matching runs as a single SQL query directly in Postgres using the `<=>` operator, no external vector DB needed.
+
+---
+
+## Features
+
+- **Dashboard** — "What needs you today": overdue deadlines, events due this week, follow-ups awaiting response
+- **Pipeline** — Kanban board with drag-and-drop between stages (Applied → OA → Phone Screen → Technical → Final Round → Offer)
+- **Companies** — Add companies with job descriptions (auto-embedded for resume matching), track stage, priority, location
+- **Company timeline** — Chronological event log per company with status indicators, mark-complete, and prep notes
+- **AI Email Parser** — Paste recruiter email → Groq extracts company, event type, deadline, recruiter, platform → one click to save
+- **Resume Match** — Upload `.txt` resume → Ollama embeds it → pgvector ranks all companies by semantic similarity
+
+---
+
+## Local setup
+
+### Prerequisites
+
+- Node.js v20+
+- PostgreSQL 15+ with pgvector extension
+- Ollama running locally with `nomic-embed-text` pulled
+- Groq API key 
+
+### 1. Clone and install
+
+```bash
+git clone https://github.com/YOUR_USERNAME/Interview.git
+cd Interview
+npm install
 ```
 
-### Develop
+### 2. Set up PostgreSQL with pgvector
 
-To develop all apps and packages, run the following command:
+```bash
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
+brew install postgresql@15 pgvector
+brew services start postgresql@15
 
-```sh
-cd my-turborepo
-turbo dev
+psql -U $(whoami) -d postgres -c "CREATE DATABASE interview;"
+psql -U $(whoami) -d interview -c "CREATE EXTENSION IF NOT EXISTS vector;"
 ```
 
-Without global `turbo`, use your package manager:
+### 3. Set up Ollama
 
-```sh
-cd my-turborepo
-npx turbo dev
-npm exec turbo dev
-npm exec turbo dev
+```bash
+brew install ollama
+ollama serve &
+ollama pull nomic-embed-text
 ```
 
-You can develop a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+### 4. Environment variables
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo dev --filter=web
+```bash
+# apps/api/.env
+DATABASE_URL="postgresql://YOUR_MAC_USERNAME@localhost:5432/interview"
+GROQ_API_KEY="gsk_..."
+PORT=8080
 ```
 
-Without global `turbo`:
-
-```sh
-npx turbo dev --filter=web
-npm exec turbo dev --filter=web
-npm exec turbo dev --filter=web
+```bash
+# apps/web/.env.local
+NEXT_PUBLIC_API_URL=http://localhost:8080/api
 ```
 
-### Remote Caching
+### 5. Run database migrations
 
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
-
-Turborepo can use a technique known as [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching) to share cache artifacts across machines, enabling you to share build caches with your team and CI/CD pipelines.
-
-By default, Turborepo will cache locally. To enable Remote Caching you will need an account with Vercel. If you don't have an account you can [create one](https://vercel.com/signup?utm_source=turborepo-examples), then enter the following commands:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo login
+```bash
+cd apps/api
+npx prisma migrate dev
+npx prisma generate
+cd ../..
 ```
 
-Without global `turbo`, use your package manager:
+### 6. Start both apps
 
-```sh
-cd my-turborepo
-npx turbo login
-npm exec turbo login
-npm exec turbo login
+```bash
+npm run dev
 ```
 
-This will authenticate the Turborepo CLI with your [Vercel account](https://vercel.com/docs/concepts/personal-accounts/overview).
+- Frontend: http://localhost:3000
+- API: http://localhost:8080
+- Prisma Studio: `cd apps/api && npx prisma studio`
 
-Next, you can link your Turborepo to your Remote Cache by running the following command from the root of your Turborepo:
+---
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
+---
 
-```sh
-turbo link
+## API endpoints
+
 ```
+GET    /api/companies                    List all companies
+POST   /api/companies                    Create company (auto-embeds JD)
+GET    /api/companies/:id                Get company with events + contacts
+PATCH  /api/companies/:id                Update company / move stage
+DELETE /api/companies/:id                Delete company
 
-Without global `turbo`:
+GET    /api/companies/dashboard          Overdue, upcoming, awaiting response
 
-```sh
-npx turbo link
-npm exec turbo link
-npm exec turbo link
+GET    /api/events/company/:companyId    Events for a company
+POST   /api/events                       Create event
+PATCH  /api/events/:id                   Update event
+PATCH  /api/events/:id/complete          Mark event complete
+DELETE /api/events/:id                   Delete event
+
+GET    /api/contacts/company/:companyId  Contacts for a company
+POST   /api/contacts                     Add contact
+PATCH  /api/contacts/:id                 Update contact
+
+POST   /api/parse-email                  Parse recruiter email with Groq
+POST   /api/resume-match/embed           Embed + store resume
+GET    /api/resume-match/match/:id       Score resume against all companies
 ```
-
-## Useful Links
-
-Learn more about the power of Turborepo:
-
-- [Tasks](https://turborepo.dev/docs/crafting-your-repository/running-tasks)
-- [Caching](https://turborepo.dev/docs/crafting-your-repository/caching)
-- [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching)
-- [Filtering](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters)
-- [Configuration Options](https://turborepo.dev/docs/reference/configuration)
-- [CLI Usage](https://turborepo.dev/docs/reference/command-line-reference)
