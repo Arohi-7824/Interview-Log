@@ -9,7 +9,13 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT ?? 8080;
 
-app.use(cors({ origin: "http://localhost:3000" }));
+app.use(cors({
+  origin: [
+    "http://localhost:3000",
+    "https://interview-log-web.vercel.app",
+  ],
+  credentials: true,
+}));
 app.use(express.json({ limit: "10mb" }));
 
 mountRoutes(app);
